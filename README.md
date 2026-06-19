@@ -39,7 +39,7 @@ restish gmail gmail-users-messages-modify me MSG_ID -d '{"removeLabelIds": ["LAB
 
 # Bulk trash from query
 sqlite3 data/gmail.db "SELECT id FROM messages WHERE sender='spam'" | \
-  xargs -I {} restish gmail gmail-users-messages-trash me {}
+  parallel --progress -j 5 'restish gmail gmail-users-messages-trash me {}'
 ```
 
 ## Architecture
