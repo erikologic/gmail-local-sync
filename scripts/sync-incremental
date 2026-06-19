@@ -1,0 +1,52 @@
+#!/bin/bash
+# Incremental sync: fetch history, extract changes, download new/modified, delete removed
+
+set -e
+
+DB_PATH="data/gmail.db"
+HISTORY_FILE="data/cache/history.json"
+mkdir -p data/cache
+
+# Get latest historyId from database
+LATEST_HISTORY_ID=$(sqlite3 "$DB_PATH" "SELECT historyId FROM messages ORDER BY CAST(historyId AS INTEGER) DESC LIMIT 1")
+
+if [ -z "$LATEST_HISTORY_ID" ]; then
+  echo "Error: No messages in DB, nothing to sync"
+  exit 1
+fi
+
+echo "Starting from historyId: $LATEST_HISTORY_ID"
+
+# 1. Collect history to disk
+echo "Fetching history..."
+./scripts/paginate '.nextPageToken' '.history[]' \
+  restish gmail gmail-users-history-list me --start-history-id "$LATEST_HISTORY_ID" > "$HISTORY_FILE"
+
+# 2. Extract fetch and delete lists (NDJSON: one record per line)
+echo "Extracting changes..."
+jq -R 'select(length > 0) | fromjson | [
+  (.messages[]?.id // empty),
+  (.messagesAdded[]?.message.id // empty),
+  (.labelsAdded[]?.message.id // empty),
+  (.labelsRemoved[]?.message.id // empty)
+] | .[]' "$HISTORY_FILE" -r | sort | uniq > data/cache/fetch_ids.txt
+
+jq -R 'select(length > 0) | fromjson | (.messagesDeleted[]?.message.id // empty)' "$HISTORY_FILE" -r | sort | uniq > data/cache/delete_ids.txt
+
+# Remove deleted IDs from fetch list
+comm -23 data/cache/fetch_ids.txt data/cache/delete_ids.txt > data/cache/fetch_ids_filtered.txt
+mv data/cache/fetch_ids_filtered.txt data/cache/fetch_ids.txt
+
+# 3. Fetch new/modified in parallel (always rewrite, even if cached)
+echo "Fetching messages..."
+parallel -j 5 'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+
+# 4. Delete from cache
+echo "Deleting removed messages..."
+xargs -I {} rm -f data/cache/messages/{}.json < data/cache/delete_ids.txt
+
+# 5. Reindex cache into SQLite
+echo "Reindexing..."
+python src/index_messages.py
+
+echo "Done"
