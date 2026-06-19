@@ -16,11 +16,11 @@ else
 fi
 
 echo "Fetching all messages in parallel..."
-parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume -j 5 \
+parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume -j 20 \
   'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
 
 # Retry from joblog for any failed jobs (fail on first error)
-parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume --halt soon,fail=1 -j 10 \
+parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume --halt soon,fail=1 -j 40 \
   'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
 
 echo "Fetching labels..."
