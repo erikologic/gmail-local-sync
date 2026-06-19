@@ -39,7 +39,10 @@ mv data/cache/fetch_ids_filtered.txt data/cache/fetch_ids.txt
 
 # 3. Fetch new/modified in parallel (always rewrite, even if cached)
 echo "Fetching messages..."
-parallel --progress --retries 3 --joblog data/cache/sync.log -j 5 \
+parallel --progress --retries 3 --joblog data/cache/sync.log --resume -j 5 \
+  'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+
+parallel --progress --retries 3 --joblog data/cache/sync.log --resume --halt soon,fail=1 -j 10 \
   'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
 
 # 4. Delete from cache
