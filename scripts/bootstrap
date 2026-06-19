@@ -10,7 +10,8 @@ echo "Fetching all message IDs..."
   restish gmail gmail-users-messages-list me | jq -r '.id' > data/cache/fetch_ids.txt
 
 echo "Fetching all messages in parallel..."
-parallel -j 5 'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
+  'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
 
 echo "Fetching labels..."
 restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
