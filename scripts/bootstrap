@@ -15,8 +15,13 @@ else
 fi
 
 echo "Fetching all messages in parallel..."
-parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
-  'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+if [ "$1" = "--continue" ]; then
+  parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume -j 5 \
+    'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+else
+  parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
+    'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+fi
 
 echo "Fetching labels..."
 restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
