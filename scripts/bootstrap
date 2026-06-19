@@ -1,27 +1,23 @@
 #!/bin/bash
 # One-time initial fetch of all messages
-# Use --continue to skip re-fetching message IDs if fetch_ids.txt exists
+# Automatically resumes if fetch_ids.txt exists
 
 set -e
 
 mkdir -p data/cache/messages
 
-if [ "$1" = "--continue" ] && [ -f data/cache/fetch_ids.txt ]; then
-  echo "Resuming with existing fetch_ids.txt..."
-else
+# Skip ID fetch if already done
+if [ ! -f data/cache/fetch_ids.txt ]; then
   echo "Fetching all message IDs..."
   ./scripts/paginate '.nextPageToken' '.messages[]' \
     restish gmail gmail-users-messages-list me | jq -r '.id' > data/cache/fetch_ids.txt
+else
+  echo "Using existing fetch_ids.txt..."
 fi
 
 echo "Fetching all messages in parallel..."
-if [ "$1" = "--continue" ]; then
-  parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume -j 5 \
-    'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
-else
-  parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
-    'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
-fi
+parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
+  'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
 
 echo "Fetching labels..."
 restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
