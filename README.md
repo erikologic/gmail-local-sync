@@ -25,6 +25,25 @@ python src/index_messages.py
 
 See [restish setup gist](https://gist.github.com/erikologic/e08ffc748584bdc639b9f4a998b4a012) for OAuth configuration.
 
+### Label & Trash Operations
+
+Replace Python scripts with direct restish CLI calls:
+
+```bash
+# Trash a message
+restish gmail gmail-users-messages-trash me MSG_ID
+
+# Add labels to message
+restish gmail gmail-users-messages-modify me MSG_ID -d '{"addLabelIds": ["LABEL_ID"]}'
+
+# Remove labels from message
+restish gmail gmail-users-messages-modify me MSG_ID -d '{"removeLabelIds": ["LABEL_ID"]}'
+
+# Bulk trash from query
+sqlite3 data/gmail.db "SELECT id FROM messages WHERE sender='spam'" | \
+  xargs -I {} restish gmail gmail-users-messages-trash me {}
+```
+
 ## Constraints & Preferences
 - Python + `sqlite3` + `google-api-python-client` (or `restish` CLI for operations)
 - Local JSON cache: `data/cache/messages/<id>.json` (per-message raw payload)
@@ -83,7 +102,6 @@ Three-step incremental sync pipeline:
 - `./src/index_messages.py` - Indexes cache into SQLite with generated columns and labels table
 - `./src/sync_history.py` - Collects changes via history.list, validates new messages exist
 - `./src/sync_cache.py` - Fetches/updates cached messages based on sync_changes.json
-- `./src/trash_sender.py` - Label/trash operations via restish CLI
 - `./data/cache/messages/` - Local JSON cache of message payloads
 - `./data/gmail.db` - SQLite database with indexed messages and labels table
 - `./data/labels.json` - Local label storage (id → name mapping)
