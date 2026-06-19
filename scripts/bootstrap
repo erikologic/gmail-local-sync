@@ -16,7 +16,7 @@ else
 fi
 
 echo "Fetching all messages in parallel..."
-parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
+parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume -j 5 \
   'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
 
 # Retry failures from joblog
