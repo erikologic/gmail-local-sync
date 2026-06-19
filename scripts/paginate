@@ -1,0 +1,27 @@
+#!/bin/bash
+# Usage: paginate <next-token-jq> <items-jq> <command> [args...]
+# Example: paginate '.nextPageToken' '.messages[]' restish gmail gmail-users-messages-list me
+
+paginate() {
+  local next_token_path=$1
+  local items_path=$2
+  shift 2
+
+  local page_token=""
+
+  while true; do
+    local args=("$@")
+    if [ -n "$page_token" ]; then
+      args+=(--page-token "$page_token")
+    fi
+
+    local response=$("${args[@]}" 2>/dev/null)
+
+    echo "$response" | jq -c "$items_path"
+
+    page_token=$(echo "$response" | jq -r "$next_token_path // empty")
+    [ -z "$page_token" ] && break
+  done
+}
+
+paginate "$@"

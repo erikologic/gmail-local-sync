@@ -3,13 +3,35 @@
 ## Goal
 Build a Gmail inbox sync spike to cache messages locally in SQLite for CLI querying and future spam/unsubscribe management.
 
+## Initial Setup
+
+**One-time initial fetch** of all messages using restish CLI + pagination:
+
+```bash
+# Extract message IDs from paginate output
+./scripts/paginate '.nextPageToken' '.messages[]' \
+  restish gmail gmail-users-messages-list me | jq -r '.id' > /tmp/message_ids.txt
+
+# Fetch all messages in parallel (5 concurrent jobs, skip cached)
+cat /tmp/message_ids.txt | \
+  parallel -j 5 'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json'
+
+# Fetch all labels
+restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
+
+# Index into SQLite for querying
+python src/index_messages.py
+```
+
+See [restish setup gist](https://gist.github.com/erikologic/e08ffc748584bdc639b9f4a998b4a012) for OAuth configuration.
+
 ## Constraints & Preferences
-- Python + `sqlite3` + `google-api-python-client`
+- Python + `sqlite3` + `google-api-python-client` (or `restish` CLI for operations)
 - Local JSON cache: `data/cache/messages/<id>.json` (per-message raw payload)
 - SQLite with JSON extension and generated columns for metadata indexing
-- CLI tools (`sqlite3`, `jq`) preferred over Python scripts for querying
+- CLI tools (`sqlite3`, `jq`, `restish`) preferred over Python for querying/mutations
 - Exponential backoff for API rate limits (base 1s, max 60s)
-- OAuth scope restricted to `gmail.readonly`
+- OAuth scope: `gmail.modify` (read + label operations)
 
 ## Progress
 
@@ -57,13 +79,18 @@ Three-step incremental sync pipeline:
 - Amazon tracking emails categorized as `CATEGORY_UPDATES` (not promotions)
 
 ## Relevant Files
-- `./src/fetch_and_cache.py` - Initial fetch from dump (superseded by sync flow)
-- `./src/fetch_labels.py` - Fetches and stores Gmail labels locally
+- `./scripts/paginate` - Generic pagination handler for `nextPageToken` style APIs
 - `./src/index_messages.py` - Indexes cache into SQLite with generated columns and labels table
 - `./src/sync_history.py` - Collects changes via history.list, validates new messages exist
 - `./src/sync_cache.py` - Fetches/updates cached messages based on sync_changes.json
+- `./src/trash_sender.py` - Label/trash operations via restish CLI
 - `./data/cache/messages/` - Local JSON cache of message payloads
 - `./data/gmail.db` - SQLite database with indexed messages and labels table
 - `./data/labels.json` - Local label storage (id → name mapping)
-- `./src/main.py` - Original sync entry point (superseded by separate scripts)
 - `./data/token.json` - OAuth2 token storage (updated with refresh_token)
+- `./data/client_secret.json` - OAuth2 credentials (never commit)
+
+## Setup Reference
+- OAuth/restish config: [restish gist](https://gist.github.com/erikologic/e08ffc748584bdc639b9f4a998b4a012)
+- Label operations via CLI: `restish gmail gmail-users-messages-modify me MSG_ID -d '{"addLabelIds": [...]}'`
+- Pagination wrapper: `./scripts/paginate '.nextPageToken' '.messages[]' restish gmail ...`
