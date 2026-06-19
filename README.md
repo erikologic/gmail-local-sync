@@ -3,25 +3,23 @@
 ## Goal
 Build a Gmail inbox sync spike to cache messages locally in SQLite for CLI querying and future spam/unsubscribe management.
 
-## Initial Setup
+## Setup & Sync
 
-**One-time initial fetch** of all messages using restish CLI + pagination:
+**Initial setup** (one-time):
 
 ```bash
-# Extract message IDs from paginate output
-./scripts/paginate '.nextPageToken' '.messages[]' \
-  restish gmail gmail-users-messages-list me | jq -r '.id' > /tmp/message_ids.txt
-
-# Fetch all messages in parallel (5 concurrent jobs, skip cached)
-cat /tmp/message_ids.txt | \
-  parallel -j 5 'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json'
-
-# Fetch all labels
-restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
-
-# Index into SQLite for querying
-python src/index_messages.py
+./scripts/bootstrap
 ```
+
+Fetches all messages, labels, and builds the SQLite index.
+
+**Incremental sync** (ongoing):
+
+```bash
+./scripts/sync
+```
+
+Syncs changes: fetches new/modified, deletes removed, reindexes.
 
 See [restish setup gist](https://gist.github.com/erikologic/e08ffc748584bdc639b9f4a998b4a012) for OAuth configuration.
 
@@ -77,11 +75,10 @@ sqlite3 data/gmail.db "SELECT id FROM messages WHERE sender='spam'" | \
 - `messages.get` quota: 20 units per call (~5 msg/s, ~18k/hour)
 - `hasAttachments` computed in Python (SQLite lacks nested array wildcard support)
 
-## Sync Flow
-Three-step incremental sync pipeline:
-1. `src/sync_history.py` → calls `history.list`, validates new messages exist (filters race-condition ghosts), writes changes to `data/cache/sync_changes.json`
-2. `src/sync_cache.py` → fetches new/modified messages, deletes cached files for deleted
-3. `src/index_messages.py` → drops tables, rebuilds SQLite from cache directory (source of truth)
+## Sync Scripts
+
+- `scripts/bootstrap` → Initial fetch: all messages, labels, SQLite index
+- `scripts/sync` → Incremental: history changes, parallel fetch/delete, reindex
 
 ## Next Steps
 - Build query layer for spam analysis and unsubscribe link extraction
@@ -98,12 +95,12 @@ Three-step incremental sync pipeline:
 - Amazon tracking emails categorized as `CATEGORY_UPDATES` (not promotions)
 
 ## Relevant Files
-- `./scripts/paginate` - Generic pagination handler for `nextPageToken` style APIs
-- `./src/index_messages.py` - Indexes cache into SQLite with generated columns and labels table
-- `./src/sync_history.py` - Collects changes via history.list, validates new messages exist
-- `./src/sync_cache.py` - Fetches/updates cached messages based on sync_changes.json
+- `./scripts/bootstrap` - Initial sync: fetch all messages, labels, index to SQLite
+- `./scripts/sync` - Incremental sync: history changes, fetch/delete, reindex
+- `./scripts/paginate` - Generic pagination for `nextPageToken` APIs
+- `./src/index_messages.py` - Indexes cache into SQLite with generated columns
 - `./data/cache/messages/` - Local JSON cache of message payloads
-- `./data/gmail.db` - SQLite database with indexed messages and labels table
+- `./data/gmail.db` - SQLite database with indexed messages and labels
 - `./data/labels.json` - Local label storage (id → name mapping)
 - `./data/token.json` - OAuth2 token storage (updated with refresh_token)
 - `./data/client_secret.json` - OAuth2 credentials (never commit)
