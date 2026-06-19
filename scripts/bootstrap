@@ -19,6 +19,15 @@ echo "Fetching all messages in parallel..."
 parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
   'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
 
+# Retry failures from joblog
+FAILED=$(awk '$7 != 0 {print}' data/cache/bootstrap.log | wc -l)
+if [ $FAILED -gt 1 ]; then
+  echo "Retrying $((FAILED - 1)) failed jobs in 60s..."
+  sleep 60
+  parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume -j 5 \
+    'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+fi
+
 echo "Fetching labels..."
 restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
 
