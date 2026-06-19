@@ -11,7 +11,7 @@ Build a Gmail inbox sync spike to cache messages locally in SQLite for CLI query
 ./scripts/bootstrap
 ```
 
-Fetches all messages, labels, and builds the SQLite index.
+Fetches all messages, labels, and builds the SQLite index. Shows progress bar with ETA. Retries failed jobs up to 3 times. Logs to `data/cache/bootstrap.log`.
 
 **Incremental sync** (ongoing):
 
@@ -19,7 +19,7 @@ Fetches all messages, labels, and builds the SQLite index.
 ./scripts/sync
 ```
 
-Syncs changes: fetches new/modified, deletes removed, reindexes.
+Syncs changes: fetches new/modified, deletes removed, reindexes. Progress bar + ETA, 3 retries. Logs to `data/cache/sync.log`.
 
 See [restish setup gist](https://gist.github.com/erikologic/e08ffc748584bdc639b9f4a998b4a012) for OAuth configuration.
 
