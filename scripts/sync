@@ -17,25 +17,29 @@ fi
 
 echo "Starting from historyId: $LATEST_HISTORY_ID"
 
-# 1. Collect history to disk
-echo "Fetching history..."
-./scripts/paginate '.nextPageToken' '.history[]' \
-  restish gmail gmail-users-history-list me --start-history-id "$LATEST_HISTORY_ID" > "$HISTORY_FILE"
+if [ ! -f data/cache/fetch_ids.txt ] && [ ! -f data/cache/delete_ids.txt ]; then
+  # 1. Collect history to disk
+  echo "Fetching history..."
+  ./scripts/paginate '.nextPageToken' '.history[]' \
+    restish gmail gmail-users-history-list me --start-history-id "$LATEST_HISTORY_ID" > "$HISTORY_FILE"
 
-# 2. Extract fetch and delete lists (NDJSON: one record per line)
-echo "Extracting changes..."
-jq -R 'select(length > 0) | fromjson | [
-  (.messages[]?.id // empty),
-  (.messagesAdded[]?.message.id // empty),
-  (.labelsAdded[]?.message.id // empty),
-  (.labelsRemoved[]?.message.id // empty)
-] | .[]' "$HISTORY_FILE" -r | sort | uniq > data/cache/fetch_ids.txt
+  # 2. Extract fetch and delete lists (NDJSON: one record per line)
+  echo "Extracting changes..."
+  jq -R 'select(length > 0) | fromjson | [
+    (.messages[]?.id // empty),
+    (.messagesAdded[]?.message.id // empty),
+    (.labelsAdded[]?.message.id // empty),
+    (.labelsRemoved[]?.message.id // empty)
+  ] | .[]' "$HISTORY_FILE" -r | sort | uniq > data/cache/fetch_ids.txt
 
-jq -R 'select(length > 0) | fromjson | (.messagesDeleted[]?.message.id // empty)' "$HISTORY_FILE" -r | sort | uniq > data/cache/delete_ids.txt
+  jq -R 'select(length > 0) | fromjson | (.messagesDeleted[]?.message.id // empty)' "$HISTORY_FILE" -r | sort | uniq > data/cache/delete_ids.txt
 
-# Remove deleted IDs from fetch list
-comm -23 data/cache/fetch_ids.txt data/cache/delete_ids.txt > data/cache/fetch_ids_filtered.txt
-mv data/cache/fetch_ids_filtered.txt data/cache/fetch_ids.txt
+  # Remove deleted IDs from fetch list
+  comm -23 data/cache/fetch_ids.txt data/cache/delete_ids.txt > data/cache/fetch_ids_filtered.txt
+  mv data/cache/fetch_ids_filtered.txt data/cache/fetch_ids.txt
+else
+  echo "Resuming from existing fetch_ids.txt..."
+fi
 
 # 3. Fetch new/modified in parallel (always rewrite, even if cached)
 echo "Fetching messages..."
@@ -54,6 +58,6 @@ echo "Reindexing..."
 python src/index_messages.py
 
 # Clean up temp files on success
-rm -f data/cache/fetch_ids.txt data/cache/delete_ids.txt data/cache/sync.log
+rm -f data/cache/fetch_ids.txt data/cache/delete_ids.txt data/cache/sync.log data/cache/history.json
 
 echo "Done"
