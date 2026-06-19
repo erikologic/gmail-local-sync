@@ -53,4 +53,7 @@ xargs -I {} rm -f data/cache/messages/{}.json < data/cache/delete_ids.txt
 echo "Reindexing..."
 python src/index_messages.py
 
+# Clean up temp files on success
+rm -f data/cache/fetch_ids.txt data/cache/delete_ids.txt data/cache/sync.log
+
 echo "Done"
