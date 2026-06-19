@@ -1,13 +1,18 @@
 #!/bin/bash
 # One-time initial fetch of all messages
+# Use --continue to skip re-fetching message IDs if fetch_ids.txt exists
 
 set -e
 
 mkdir -p data/cache/messages
 
-echo "Fetching all message IDs..."
-./scripts/paginate '.nextPageToken' '.messages[]' \
-  restish gmail gmail-users-messages-list me | jq -r '.id' > data/cache/fetch_ids.txt
+if [ "$1" = "--continue" ] && [ -f data/cache/fetch_ids.txt ]; then
+  echo "Resuming with existing fetch_ids.txt..."
+else
+  echo "Fetching all message IDs..."
+  ./scripts/paginate '.nextPageToken' '.messages[]' \
+    restish gmail gmail-users-messages-list me | jq -r '.id' > data/cache/fetch_ids.txt
+fi
 
 echo "Fetching all messages in parallel..."
 parallel --progress --retries 3 --joblog data/cache/bootstrap.log -j 5 \
