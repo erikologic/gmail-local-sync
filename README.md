@@ -25,8 +25,6 @@ See [restish setup gist](https://gist.github.com/erikologic/e08ffc748584bdc639b9
 
 ### Label & Trash Operations
 
-Replace Python scripts with direct restish CLI calls:
-
 ```bash
 # Trash a message
 restish gmail gmail-users-messages-trash me MSG_ID
@@ -62,9 +60,6 @@ sqlite3 data/gmail.db "SELECT id FROM messages WHERE sender='spam'" | \
 - `scripts/bootstrap` → Initial fetch: all messages, labels, SQLite index
 - `scripts/sync` → Incremental: history changes, parallel fetch/delete, reindex
 
-## Next Steps
-- Build query layer for spam analysis and unsubscribe link extraction
-
 ## Querying
 
 Ad-hoc queries using SQLite + jq:
@@ -74,15 +69,4 @@ sqlite3 data/gmail.db "SELECT id, json_extract(raw, '$.from') FROM messages WHER
 ```
 
 SQLite extracts from cache, `jq` handles further JSON parsing.
-
-## Relevant Files
-- `./scripts/bootstrap` - Initial sync: fetch all messages, labels, index to SQLite
-- `./scripts/sync` - Incremental sync: history changes, fetch/delete, reindex
-- `./scripts/paginate` - Generic pagination for `nextPageToken` APIs
-- `./src/index_messages.py` - Indexes cache into SQLite with generated columns
-- `./data/cache/messages/` - Local JSON cache of message payloads
-- `./data/gmail.db` - SQLite database with indexed messages and labels
-- `./data/labels.json` - Local label storage (id → name mapping)
-- `./data/token.json` - OAuth2 token storage (updated with refresh_token)
-- `./data/client_secret.json` - OAuth2 credentials (never commit)
 
