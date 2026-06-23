@@ -10,7 +10,7 @@ mkdir -p data/cache/messages
 if [ ! -f data/cache/fetch_ids.txt ]; then
   echo "Fetching all message IDs..."
   ./scripts/paginate '.nextPageToken' '.messages[]' \
-    restish gmail gmail-users-messages-list me | jq -r '.id' > data/cache/fetch_ids.txt
+    restish gmail gmail-users-messages-list --include-spam-trash me | jq -r '.id' > data/cache/fetch_ids.txt
 else
   echo "Using existing fetch_ids.txt..."
 fi
@@ -25,6 +25,12 @@ parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume --hal
 
 echo "Fetching labels..."
 restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
+
+echo "Removing stale cached files not in fetch list..."
+comm -23 \
+  <(ls data/cache/messages/ | sed 's/\.json$//' | sort) \
+  <(sort data/cache/fetch_ids.txt) \
+  | xargs -I{} rm -f data/cache/messages/{}.json
 
 echo "Indexing into SQLite..."
 python src/index_messages.py
