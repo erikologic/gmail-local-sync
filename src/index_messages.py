@@ -61,7 +61,12 @@ def main():
         msg_path = os.path.join(CACHE_DIR, filename)
         with open(msg_path) as f:
             raw = f.read()
-        msg = json.loads(raw)
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON in {msg_path}") from e
+        if 'id' not in msg:
+            raise ValueError(f"Missing 'id' in {msg_path}")
 
         conn.execute('''
             INSERT OR REPLACE INTO messages (id, raw) VALUES (?, ?)
