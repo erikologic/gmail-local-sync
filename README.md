@@ -21,7 +21,7 @@ Fetches all messages, labels, and builds the SQLite index. Shows progress bar wi
 
 Syncs changes: fetches new/modified, deletes removed, reindexes. Progress bar + ETA, 3 retries. Logs to `data/cache/sync.log`.
 
-See [restish setup gist](https://gist.github.com/erikologic/e08ffc748584bdc639b9f4a998b4a012) for OAuth configuration.
+See [Restish setup](#restish-setup) for OAuth configuration.
 
 ### Label & Trash Operations
 
@@ -39,6 +39,35 @@ restish gmail gmail-users-messages-modify me MSG_ID -d '{"removeLabelIds": ["LAB
 sqlite3 data/gmail.db "SELECT id FROM messages WHERE sender='spam'" | \
   parallel --progress -j 5 'restish gmail gmail-users-messages-trash me {}'
 ```
+
+## Restish setup
+
+One-time setup to connect restish to the Gmail API via OAuth.
+
+**Google Cloud prerequisites:**
+
+1. Create an OAuth 2.0 Client ID (type: **Web application**) in Google Cloud Console
+2. Add `http://localhost:8484` as an authorized redirect URI
+3. Download the client secret JSON
+
+**Configure restish:**
+
+Download the Gmail OpenAPI spec to `~/.config/restish/gmail-openapi-patched.yaml`. The upstream spec declares two OAuth schemes (`Oauth2` + `Oauth2c`) that conflict in restish — remove all `Oauth2` entries from security blocks (keep `Oauth2c` only), and replace any `https://www.googleapis.com/auth/gmail.*` scope with `https://mail.google.com/`.
+
+Copy the template and fill in your credentials:
+
+```bash
+cp config/restish.json.template ~/.config/restish/restish.json
+# edit ~/.config/restish/restish.json — replace YOUR_CLIENT_ID, YOUR_CLIENT_SECRET, and YOUR_USERNAME
+```
+
+**First run** (opens browser for OAuth):
+
+```bash
+restish gmail gmail-users-labels-list me
+```
+
+Token is cached in `~/.config/restish/tokens.cbor` for future runs.
 
 ## Architecture
 
