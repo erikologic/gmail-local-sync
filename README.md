@@ -30,10 +30,10 @@ See [Restish setup](#restish-setup) for OAuth configuration.
 restish gmail gmail-users-messages-trash me MSG_ID
 
 # Add labels to message
-restish gmail gmail-users-messages-modify me MSG_ID -d '{"addLabelIds": ["LABEL_ID"]}'
+echo '{"addLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify me MSG_ID
 
 # Remove labels from message
-restish gmail gmail-users-messages-modify me MSG_ID -d '{"removeLabelIds": ["LABEL_ID"]}'
+echo '{"removeLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify me MSG_ID
 
 # Bulk trash from query
 sqlite3 data/gmail.db "SELECT id FROM messages WHERE sender='spam'" | \
@@ -98,4 +98,32 @@ sqlite3 data/gmail.db "SELECT id, json_extract(raw, '$.from') FROM messages WHER
 ```
 
 SQLite extracts from cache, `jq` handles further JSON parsing.
+
+### Label matching — use exact JSON quotes
+
+`labelIds` is stored as a JSON array string. Always quote the label ID to avoid false positives (e.g. `Label_15` matching `Label_151`):
+
+```bash
+# WRONG — matches Label_15 AND Label_151, Label_150, etc.
+sqlite3 data/gmail.db "SELECT id FROM messages WHERE labelIds LIKE '%Label_15%'"
+
+# CORRECT — matches Label_15 only
+sqlite3 data/gmail.db "SELECT id FROM messages WHERE labelIds LIKE '%\"Label_15\"%'"
+```
+
+### Extract From/To headers
+
+Headers are nested in `$.payload.headers` as `[{name, value}]` objects — use a subquery:
+
+```bash
+sqlite3 data/gmail.db "
+SELECT
+  m.id,
+  (SELECT json_extract(h.value, '$.value')
+   FROM json_each(json_extract(m.raw, '$.payload.headers')) h
+   WHERE json_extract(h.value, '$.name') = 'From' LIMIT 1) AS from_addr
+FROM messages m
+WHERE m.labelIds LIKE '%\"Label_15\"%'
+"
+```
 
