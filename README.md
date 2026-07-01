@@ -99,6 +99,12 @@ sqlite3 data/gmail.db "SELECT id, json_extract(raw, '$.from') FROM messages WHER
 
 SQLite extracts from cache, `jq` handles further JSON parsing.
 
+### E.g. mark all messages as read
+
+```bash
+ sqlite3 data/gmail.db "SELECT id FROM messages WHERE labelIds LIKE '%\"UNREAD\"%'" | parallel --progress -j 10 'echo "{\"removeLabelIds\":[\"UNREAD\"]}" | restish gmail gmail-users-messages-modify me {}'
+```
+
 ### Label matching — use exact JSON quotes
 
 `labelIds` is stored as a JSON array string. Always quote the label ID to avoid false positives (e.g. `Label_15` matching `Label_151`):
