@@ -1,11 +1,16 @@
 #!/bin/bash
 # Incremental sync: fetch history, extract changes, download new/modified, delete removed
+# Usage: ./scripts/sync [account]  (or set $RSH_PROFILE)
 
 set -e
 
-DB_PATH="data/gmail.db"
-HISTORY_FILE="data/cache/history.json"
-mkdir -p data/cache
+export RSH_PROFILE="${1:-${RSH_PROFILE:-default}}"
+DATA_DIR="data/$RSH_PROFILE"
+CACHE_DIR="$DATA_DIR/cache"
+DB_PATH="$DATA_DIR/gmail.db"
+HISTORY_FILE="$CACHE_DIR/history.json"
+
+mkdir -p "$CACHE_DIR"
 
 # Get latest historyId from database
 LATEST_HISTORY_ID=$(sqlite3 "$DB_PATH" "SELECT historyId FROM messages ORDER BY CAST(historyId AS INTEGER) DESC LIMIT 1")
@@ -17,7 +22,7 @@ fi
 
 echo "Starting from historyId: $LATEST_HISTORY_ID"
 
-if [ ! -f data/cache/fetch_ids.txt ] && [ ! -f data/cache/delete_ids.txt ]; then
+if [ ! -f "$CACHE_DIR/fetch_ids.txt" ] && [ ! -f "$CACHE_DIR/delete_ids.txt" ]; then
   # 1. Collect history to disk
   echo "Fetching history..."
   ./scripts/paginate '.nextPageToken' '.history[]' \
@@ -30,34 +35,34 @@ if [ ! -f data/cache/fetch_ids.txt ] && [ ! -f data/cache/delete_ids.txt ]; then
     (.messagesAdded[]?.message.id // empty),
     (.labelsAdded[]?.message.id // empty),
     (.labelsRemoved[]?.message.id // empty)
-  ] | .[]' "$HISTORY_FILE" -r | sort | uniq > data/cache/fetch_ids.txt
+  ] | .[]' "$HISTORY_FILE" -r | sort | uniq > "$CACHE_DIR/fetch_ids.txt"
 
-  jq -R 'select(length > 0) | fromjson | (.messagesDeleted[]?.message.id // empty)' "$HISTORY_FILE" -r | sort | uniq > data/cache/delete_ids.txt
+  jq -R 'select(length > 0) | fromjson | (.messagesDeleted[]?.message.id // empty)' "$HISTORY_FILE" -r | sort | uniq > "$CACHE_DIR/delete_ids.txt"
 
   # Remove deleted IDs from fetch list
-  comm -23 data/cache/fetch_ids.txt data/cache/delete_ids.txt > data/cache/fetch_ids_filtered.txt
-  mv data/cache/fetch_ids_filtered.txt data/cache/fetch_ids.txt
+  comm -23 "$CACHE_DIR/fetch_ids.txt" "$CACHE_DIR/delete_ids.txt" > "$CACHE_DIR/fetch_ids_filtered.txt"
+  mv "$CACHE_DIR/fetch_ids_filtered.txt" "$CACHE_DIR/fetch_ids.txt"
 else
   echo "Resuming from existing fetch_ids.txt..."
 fi
 
 # 3. Fetch new/modified in parallel (always rewrite, even if cached)
 echo "Fetching messages..."
-parallel --progress --retries 3 --joblog data/cache/sync.log --resume -j 20 \
-  'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+parallel --progress --retries 3 --joblog "$CACHE_DIR/sync.log" --resume -j 20 \
+  "restish gmail gmail-users-messages-get me {} > $CACHE_DIR/messages/{}.json" < "$CACHE_DIR/fetch_ids.txt"
 
-parallel --progress --retries 3 --joblog data/cache/sync.log --resume --halt soon,fail=1 -j 40 \
-  'restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+parallel --progress --retries 3 --joblog "$CACHE_DIR/sync.log" --resume --halt soon,fail=1 -j 40 \
+  "restish gmail gmail-users-messages-get me {} > $CACHE_DIR/messages/{}.json" < "$CACHE_DIR/fetch_ids.txt"
 
 # 4. Delete from cache
 echo "Deleting removed messages..."
-xargs -I {} rm -f data/cache/messages/{}.json < data/cache/delete_ids.txt
+xargs -I {} rm -f "$CACHE_DIR/messages/{}.json" < "$CACHE_DIR/delete_ids.txt"
 
 # 5. Reindex cache into SQLite
 echo "Reindexing..."
-python src/index_messages.py
+python src/index_messages.py "$RSH_PROFILE"
 
 # Clean up temp files on success
-rm -f data/cache/fetch_ids.txt data/cache/delete_ids.txt data/cache/sync.log data/cache/history.json
+rm -f "$CACHE_DIR/fetch_ids.txt" "$CACHE_DIR/delete_ids.txt" "$CACHE_DIR/sync.log" "$HISTORY_FILE"
 
 echo "Done"

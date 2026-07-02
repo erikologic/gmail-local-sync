@@ -3,10 +3,13 @@
 import json
 import os
 import sqlite3
+import sys
 
-CACHE_DIR = 'data/cache/messages'
-DB_PATH = 'data/gmail.db'
-LABELS_PATH = 'data/labels.json'
+ACCOUNT = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('RSH_PROFILE', 'default')
+DATA_DIR = f'data/{ACCOUNT}'
+CACHE_DIR = f'{DATA_DIR}/cache/messages'
+DB_PATH = f'{DATA_DIR}/gmail.db'
+LABELS_PATH = f'{DATA_DIR}/labels.json'
 
 
 def create_db():

@@ -1,41 +1,46 @@
 #!/bin/bash
 # One-time initial fetch of all messages
 # Automatically resumes if fetch_ids.txt exists
+# Usage: ./scripts/bootstrap [account]  (or set $RSH_PROFILE)
 
 set -e
 
-mkdir -p data/cache/messages
+export RSH_PROFILE="${1:-${RSH_PROFILE:-default}}"
+DATA_DIR="data/$RSH_PROFILE"
+CACHE_DIR="$DATA_DIR/cache"
+
+mkdir -p "$CACHE_DIR/messages"
 
 # Skip ID fetch if already done
-if [ ! -f data/cache/fetch_ids.txt ]; then
+if [ ! -f "$CACHE_DIR/fetch_ids.txt" ]; then
   echo "Fetching all message IDs..."
   ./scripts/paginate '.nextPageToken' '.messages[]' \
-    restish gmail gmail-users-messages-list --include-spam-trash me | jq -r '.id' > data/cache/fetch_ids.txt
+    restish gmail gmail-users-messages-list --include-spam-trash me | jq -r '.id' > "$CACHE_DIR/fetch_ids.txt"
 else
   echo "Using existing fetch_ids.txt..."
 fi
 
 echo "Fetching all messages in parallel..."
-parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume -j 20 \
-  'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+parallel --progress --retries 3 --joblog "$CACHE_DIR/bootstrap.log" --resume -j 20 \
+  "test -f $CACHE_DIR/messages/{}.json || restish gmail gmail-users-messages-get me {} > $CACHE_DIR/messages/{}.json" < "$CACHE_DIR/fetch_ids.txt"
 
 # Retry from joblog for any failed jobs (fail on first error)
-parallel --progress --retries 3 --joblog data/cache/bootstrap.log --resume --halt soon,fail=1 -j 40 \
-  'test -f data/cache/messages/{}.json || restish gmail gmail-users-messages-get me {} > data/cache/messages/{}.json' < data/cache/fetch_ids.txt
+parallel --progress --retries 3 --joblog "$CACHE_DIR/bootstrap.log" --resume --halt soon,fail=1 -j 40 \
+  "test -f $CACHE_DIR/messages/{}.json || restish gmail gmail-users-messages-get me {} > $CACHE_DIR/messages/{}.json" < "$CACHE_DIR/fetch_ids.txt"
 
 echo "Fetching labels..."
-restish gmail gmail-users-labels-list me | jq '.labels' > data/labels.json
+restish gmail gmail-users-labels-list me | jq '.labels' > "$DATA_DIR/labels.json"
 
 echo "Removing stale cached files not in fetch list..."
 comm -23 \
-  <(ls data/cache/messages/ | sed 's/\.json$//' | sort) \
-  <(sort data/cache/fetch_ids.txt) \
-  | xargs -I{} rm -f data/cache/messages/{}.json
+  <(find "$CACHE_DIR/messages/" -name '*.json' -exec basename {} .json \; | sort) \
+  <(sort "$CACHE_DIR/fetch_ids.txt") \
+  | xargs -I{} rm -f "$CACHE_DIR/messages/{}.json"
 
 echo "Indexing into SQLite..."
-python src/index_messages.py
+python src/index_messages.py "$RSH_PROFILE"
 
 # Clean up temp files on success
-rm -f data/cache/fetch_ids.txt data/cache/bootstrap.log
+rm -f "$CACHE_DIR/fetch_ids.txt" "$CACHE_DIR/bootstrap.log"
 
 echo "Done"

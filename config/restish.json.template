@@ -22,6 +22,25 @@
               }
             }
           }
+        },
+        "ACCOUNT_NAME": {
+          "credentials": {
+            "Oauth2c": {
+              "auth": {
+                "type": "oauth-authorization-code",
+                "params": {
+                  "authorize_url": "https://accounts.google.com/o/oauth2/auth",
+                  "token_url": "https://oauth2.googleapis.com/token",
+                  "client_id": "YOUR_CLIENT_ID",
+                  "client_secret": "YOUR_CLIENT_SECRET",
+                  "scopes": "https://mail.google.com/",
+                  "redirect_uri": "http://localhost:8484",
+                  "access_type": "offline",
+                  "prompt": "consent"
+                }
+              }
+            }
+          }
         }
       }
     }

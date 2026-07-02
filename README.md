@@ -3,27 +3,50 @@
 ## Goal
 Build a Gmail inbox sync spike to cache messages locally in SQLite for CLI querying and future spam/unsubscribe management.
 
+## Multi-account support
+
+Scripts and restish both use `$RSH_PROFILE` — one env var for everything. Resolution order: **CLI arg → `$RSH_PROFILE` → `default`**.
+
+```bash
+# Set once per terminal session
+export RSH_PROFILE=work
+
+# Or pass per-command (also sets RSH_PROFILE for that run)
+./scripts/bootstrap personal
+./scripts/sync work
+```
+
+Data is stored under `data/$RSH_PROFILE/` (`gmail.db`, `labels.json`, `cache/messages/`). Each value maps to a restish profile of the same name — see [Restish setup](#restish-setup).
+
 ## Setup & Sync
 
 **Initial setup** (one-time):
 
 ```bash
-./scripts/bootstrap
+./scripts/bootstrap          # uses $GMAIL_ACCOUNT or 'default'
+./scripts/bootstrap work     # explicit account
 ```
 
-Fetches all messages, labels, and builds the SQLite index. Shows progress bar with ETA. Retries failed jobs up to 3 times. Logs to `data/cache/bootstrap.log`.
+Fetches all messages, labels, and builds the SQLite index. Shows progress bar with ETA. Retries failed jobs up to 3 times. Logs to `data/<account>/cache/bootstrap.log`.
 
 **Incremental sync** (ongoing):
 
 ```bash
 ./scripts/sync
+./scripts/sync work
 ```
 
-Syncs changes: fetches new/modified, deletes removed, reindexes. Progress bar + ETA, 3 retries. Logs to `data/cache/sync.log`.
+Syncs changes: fetches new/modified, deletes removed, reindexes. Progress bar + ETA, 3 retries. Logs to `data/<account>/cache/sync.log`.
 
 See [Restish setup](#restish-setup) for OAuth configuration.
 
 ### Label & Trash Operations
+
+Set `RSH_PROFILE` once and all restish calls and scripts use it:
+
+```bash
+export RSH_PROFILE=default
+```
 
 ```bash
 # Trash a message
@@ -36,7 +59,7 @@ echo '{"addLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify
 echo '{"removeLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify me MSG_ID
 
 # Bulk trash from query
-sqlite3 data/gmail.db "SELECT id FROM messages WHERE sender='spam'" | \
+sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id FROM messages WHERE sender='spam'" | \
   parallel --progress -j 5 'restish gmail gmail-users-messages-trash me {}'
 ```
 
@@ -58,16 +81,21 @@ Copy the template and fill in your credentials:
 
 ```bash
 cp config/restish.json.template ~/.config/restish/restish.json
-# edit ~/.config/restish/restish.json — replace YOUR_CLIENT_ID, YOUR_CLIENT_SECRET, and YOUR_USERNAME
+# edit ~/.config/restish/restish.json:
+#   - replace YOUR_USERNAME in spec_files path
+#   - rename the profile key to match your account name (e.g. "default", "work")
+#   - fill in YOUR_CLIENT_ID and YOUR_CLIENT_SECRET for each profile
+#   - add more profiles for additional accounts (each can have its own GCP OAuth client)
 ```
 
-**First run** (opens browser for OAuth):
+**First run per account** (opens browser for OAuth):
 
 ```bash
-restish gmail gmail-users-labels-list me
+restish gmail gmail-users-labels-list me # uses $RSH_PROFILE or 'default'
+RSH_PROFILE=work restish gmail gmail-users-labels-list me
 ```
 
-Token is cached in `~/.config/restish/tokens.cbor` for future runs.
+Tokens are cached per profile in `~/.config/restish/tokens.cbor` for future runs.
 
 ## Architecture
 
@@ -76,10 +104,10 @@ Token is cached in `~/.config/restish/tokens.cbor` for future runs.
 - `paginate` script for cursor-based pagination (`nextPageToken`)
 - Parallel fetch with `-j 5` (respects rate limits: ~5 msg/s)
 
-**Local cache:**
-- JSON files: `data/cache/messages/<id>.json` (raw API payloads)
-- SQLite: `data/gmail.db` (indexed metadata, generated columns)
-- Labels: `data/labels.json` (id → name mapping)
+**Local cache (per account under `data/<account>/`):**
+- JSON files: `cache/messages/<id>.json` (raw API payloads)
+- SQLite: `gmail.db` (indexed metadata, generated columns)
+- Labels: `labels.json` (id → name mapping)
 
 **Python only for:**
 - `src/index_messages.py` — schema creation, generated columns, indexing
@@ -94,7 +122,7 @@ Token is cached in `~/.config/restish/tokens.cbor` for future runs.
 Ad-hoc queries using SQLite + jq:
 
 ```bash
-sqlite3 data/gmail.db "SELECT id, json_extract(raw, '$.from') FROM messages WHERE..." | jq -r ...
+sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id, json_extract(raw, '$.from') FROM messages WHERE..." | jq -r ...
 ```
 
 SQLite extracts from cache, `jq` handles further JSON parsing.
@@ -102,7 +130,8 @@ SQLite extracts from cache, `jq` handles further JSON parsing.
 ### E.g. mark all messages as read
 
 ```bash
- sqlite3 data/gmail.db "SELECT id FROM messages WHERE labelIds LIKE '%\"UNREAD\"%'" | parallel --progress -j 10 'echo "{\"removeLabelIds\":[\"UNREAD\"]}" | restish gmail gmail-users-messages-modify me {}'
+sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id FROM messages WHERE labelIds LIKE '%\"UNREAD\"%'" | \
+  parallel --progress -j 10 'echo "{\"removeLabelIds\":[\"UNREAD\"]}" | restish gmail gmail-users-messages-modify me {}'
 ```
 
 ### Label matching — use exact JSON quotes
@@ -111,10 +140,10 @@ SQLite extracts from cache, `jq` handles further JSON parsing.
 
 ```bash
 # WRONG — matches Label_15 AND Label_151, Label_150, etc.
-sqlite3 data/gmail.db "SELECT id FROM messages WHERE labelIds LIKE '%Label_15%'"
+sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id FROM messages WHERE labelIds LIKE '%Label_15%'"
 
 # CORRECT — matches Label_15 only
-sqlite3 data/gmail.db "SELECT id FROM messages WHERE labelIds LIKE '%\"Label_15\"%'"
+sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id FROM messages WHERE labelIds LIKE '%\"Label_15\"%'"
 ```
 
 ### Extract From/To headers
@@ -122,7 +151,7 @@ sqlite3 data/gmail.db "SELECT id FROM messages WHERE labelIds LIKE '%\"Label_15\
 Headers are nested in `$.payload.headers` as `[{name, value}]` objects — use a subquery:
 
 ```bash
-sqlite3 data/gmail.db "
+sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "
 SELECT
   m.id,
   (SELECT json_extract(h.value, '$.value')
