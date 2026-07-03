@@ -70,7 +70,7 @@ One-time setup to connect restish to the Gmail API via OAuth.
 **Google Cloud prerequisites:**
 
 1. Create an OAuth 2.0 Client ID (type: **Web application**) in Google Cloud Console
-2. Add `http://localhost:8484` as an authorized redirect URI
+2. Add `http://localhost:8484/` as an authorized redirect URI
 3. Download the client secret JSON
 
 **Configure restish:**
