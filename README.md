@@ -12,11 +12,15 @@ So I decided to build this to:
 - Run bulk operations e.g. label "Thing" all the emails from a specific sender, then mark them as read and archive them
 - Attach an LLM in the process (including frontier, open or local models) to help me in the process (triage, query, summarization, bulk operations, answering, etc)
 
-## How
+## What
 
 - Interacts with Gmail API via [restish](https://rest.sh/)
 - Stores emails in a local SQLite database for fast querying and bulk operations
-- Mix sqlitecli + jq + parallel + restish to perform any kind of complex queries and bulk operations - LLMs are great help here
+- Use standard CLI tools to perform complex queries and bulk actions
+
+## How
+
+Start Claude Code or another harness from this project and they should be able to guide you, or follow this README.
 
 ## Other solution considered
 
@@ -191,8 +195,9 @@ echo '{"removeLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-mod
 ## LLMs
 
 ### Interfacing with GMail
-I had a great time asking LLM to support me, either with Claude Code or Opencode + local LLMs (qwen3.6-35b-a3b-ud-mlx 17GB).  
-Just point them at this README and they should have enough context to offer a useful interfacing layer between you and the Gmail data and operations.  
+
+I had a great time asking an LLM to support me, either with Claude Code or Opencode + local LLM (qwen3.6-35b-a3b-ud-mlx 17GB).  
+They should have enough context to offer a useful interfacing layer between you and the Gmail data and operations.  
 As usual, be careful cause the agents might delete first and ask questions later...
 
 A useful prompt to start with is added in [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md)
