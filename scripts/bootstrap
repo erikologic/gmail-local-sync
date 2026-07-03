@@ -38,7 +38,7 @@ comm -23 \
   | xargs -I{} rm -f "$CACHE_DIR/messages/{}.json"
 
 echo "Indexing into SQLite..."
-python src/index_messages.py "$RSH_PROFILE"
+python scripts/build_db.py "$RSH_PROFILE"
 
 # Clean up temp files on success
 rm -f "$CACHE_DIR/fetch_ids.txt" "$CACHE_DIR/bootstrap.log"

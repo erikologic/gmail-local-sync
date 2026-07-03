@@ -110,7 +110,7 @@ Tokens are cached per profile in `~/.config/restish/tokens.cbor` for future runs
 - Labels: `labels.json` (id → name mapping)
 
 **Python only for:**
-- `src/index_messages.py` — schema creation, generated columns, indexing
+- `scripts/build_db.py` — schema creation, generated columns, indexing
 
 ## Sync Scripts
 

@@ -58,9 +58,13 @@ parallel --progress --retries 3 --joblog "$CACHE_DIR/sync.log" --resume --halt s
 echo "Deleting removed messages..."
 xargs -I {} rm -f "$CACHE_DIR/messages/{}.json" < "$CACHE_DIR/delete_ids.txt"
 
-# 5. Reindex cache into SQLite
+# 5. Refetch labels
+echo "Fetching labels..."
+restish gmail gmail-users-labels-list me | jq '.labels' > "$DATA_DIR/labels.json"
+
+# 6. Reindex cache into SQLite
 echo "Reindexing..."
-python src/index_messages.py "$RSH_PROFILE"
+python scripts/build_db.py "$RSH_PROFILE"
 
 # Clean up temp files on success
 rm -f "$CACHE_DIR/fetch_ids.txt" "$CACHE_DIR/delete_ids.txt" "$CACHE_DIR/sync.log" "$HISTORY_FILE"

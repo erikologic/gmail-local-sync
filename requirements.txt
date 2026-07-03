@@ -1,5 +1,0 @@
-tenacity
-google-api-python-client
-google-api-python-client-stubs
-google-auth-oauthlib
-google-auth-httplib2
