@@ -2,7 +2,7 @@
   "apis": {
     "gmail": {
       "base_url": "https://www.googleapis.com",
-      "spec_files": ["/Users/YOUR_USERNAME/.config/restish/gmail-openapi-patched.yaml"],
+      "spec_files": ["/path/to/home/.config/restish/gmail-openapi-patched.yaml"],
       "profiles": {
         "default": {
           "credentials": {

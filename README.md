@@ -1,133 +1,137 @@
-# Gmail Inbox Sync — Spike Summary
+# Gmail local sync
 
-## Goal
-Build a Gmail inbox sync spike to cache messages locally in SQLite for CLI querying and future spam/unsubscribe management.
+Manages a local sync of multiple Gmail accounts
 
-## Multi-account support
+## Why
 
-Scripts and restish both use `$RSH_PROFILE` — one env var for everything. Resolution order: **CLI arg → `$RSH_PROFILE` → `default`**.
+I had two overwhelming email inboxes that needed some love.  
+I couldn't find solutions to manage them at scale:
 
-```bash
-# Set once per terminal session
-export RSH_PROFILE=work
+- Using complex queries e.g. group count messages by sender that are sitting in my inbox without any custom label
+- Bulk operations e.g. label "Thing" all the emails from a specific sender, then mark them as read and archive them
+- Attach an LLM in the process (including frontier, open or local models) to help me in the process (triage, query, summarization, bulk operations, answering, etc)
 
-# Or pass per-command (also sets RSH_PROFILE for that run)
-./scripts/bootstrap personal
-./scripts/sync work
-```
+## How
 
-Data is stored under `data/$RSH_PROFILE/` (`gmail.db`, `labels.json`, `cache/messages/`). Each value maps to a restish profile of the same name — see [Restish setup](#restish-setup).
+- Interacts with Gmail API via [restish](https://rest.sh/)
+- Stores emails in a local SQLite database for fast querying and bulk operations
+- Mix sqlitecli + jq + parallel + restish to perform any kind of complex queries and bulk operations - LLMs are great help here
 
-## Setup & Sync
+## Other solution considered
 
-**Initial setup** (one-time):
+- Claude integrations — not enough control, no complex queries, no local LLM suppoort
+- OpenClaw etc - if [Meta AI Safety Director couldn't put the right guardrails in place](https://www.reddit.com/r/LocalLLM/comments/1rec555/meta_ai_safety_director_accidentally_allowed/) how could I??? xD
+- Superhuman - _33 EUR a month? didn't even checked if is per account... BTW they claim 4 hours per week saved, might be worth it but where is the fun though? also no local LLM support, so if you want to keep your emails private you need to trust them_
 
-```bash
-./scripts/bootstrap          # uses $GMAIL_ACCOUNT or 'default'
-./scripts/bootstrap work     # explicit account
-```
+## Setup
 
-Fetches all messages, labels, and builds the SQLite index. Shows progress bar with ETA. Retries failed jobs up to 3 times. Logs to `data/<account>/cache/bootstrap.log`.
-
-**Incremental sync** (ongoing):
-
-```bash
-./scripts/sync
-./scripts/sync work
-```
-
-Syncs changes: fetches new/modified, deletes removed, reindexes. Progress bar + ETA, 3 retries. Logs to `data/<account>/cache/sync.log`.
-
-See [Restish setup](#restish-setup) for OAuth configuration.
-
-### Label & Trash Operations
-
-Set `RSH_PROFILE` once and all restish calls and scripts use it:
-
-```bash
-export RSH_PROFILE=default
-```
-
-```bash
-# Trash a message
-restish gmail gmail-users-messages-trash me MSG_ID
-
-# Add labels to message
-echo '{"addLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify me MSG_ID
-
-# Remove labels from message
-echo '{"removeLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify me MSG_ID
-
-# Bulk trash from query
-sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id FROM messages WHERE sender='spam'" | \
-  parallel --progress -j 5 'restish gmail gmail-users-messages-trash me {}'
-```
-
-## Restish setup
-
-One-time setup to connect restish to the Gmail API via OAuth.
-
-**Google Cloud prerequisites:**
+### GCP
 
 1. Create an OAuth 2.0 Client ID (type: **Web application**) in Google Cloud Console
 2. Add `http://localhost:8484/` as an authorized redirect URI
 3. Download the client secret JSON
 
-**Configure restish:**
+### Restish
 
-Download the Gmail OpenAPI spec to `~/.config/restish/gmail-openapi-patched.yaml`. The upstream spec declares two OAuth schemes (`Oauth2` + `Oauth2c`) that conflict in restish — remove all `Oauth2` entries from security blocks (keep `Oauth2c` only), and replace any `https://www.googleapis.com/auth/gmail.*` scope with `https://mail.google.com/`.
+Restish is a neat tool to generate a CLI from any OpenAPI spec, supporting Oauth2 and API authentication.
 
-Copy the template and fill in your credentials:
+2 problems to solve here:
+
+- Google don't publish OpenAPI specs --> APIs-guru maintain an OpenAPI translation from Google Discovery Documents https://github.com/APIs-guru/openapi-directory/blob/main/APIs/googleapis.com/gmail/v1/openapi.yaml
+- APIs-guru specs include two OAuth schemes (`Oauth2` + `Oauth2c`) but we want to use `Oauth2c` only
+
+What we need to do:
+
+- Download the Gmail OpenAPI spec to `~/.config/restish/gmail-openapi-patched.yaml`
+- Remove all `Oauth2` entries from security blocks - keep `Oauth2c` only
+- Replace any `https://www.googleapis.com/auth/gmail.*` scope with `https://mail.google.com/`
+- Copy the template and edit:
 
 ```bash
 cp config/restish.json.template ~/.config/restish/restish.json
-# edit ~/.config/restish/restish.json:
-#   - replace YOUR_USERNAME in spec_files path
-#   - rename the profile key to match your account name (e.g. "default", "work")
-#   - fill in YOUR_CLIENT_ID and YOUR_CLIENT_SECRET for each profile
-#   - add more profiles for additional accounts (each can have its own GCP OAuth client)
+vi ~/.config/restish/restish.json
+#   - replace /path/to/home with your actual home directory path 
+#   - fill in YOUR_CLIENT_ID and YOUR_CLIENT_SECRET from the JSON fetched while setting up the OAuth 2.0 Client in GCP
 ```
 
-**First run per account** (opens browser for OAuth):
+Test it working:
 
 ```bash
-restish gmail gmail-users-labels-list me # uses $RSH_PROFILE or 'default'
-RSH_PROFILE=work restish gmail gmail-users-labels-list me
+restish gmail gmail-users-labels-list me 
 ```
+
+A browser should start and ask you to log in with your Google account.  
+Once completed, you should see a JSON list of your Gmail labels.
 
 Tokens are cached per profile in `~/.config/restish/tokens.cbor` for future runs.
 
-## Architecture
 
-**CLI-first with restish:**
-- `restish` for all Gmail API calls (history, messages, labels, operations)
-- `paginate` script for cursor-based pagination (`nextPageToken`)
-- Parallel fetch with `-j 5` (respects rate limits: ~5 msg/s)
+## Sync
 
-**Local cache (per account under `data/<account>/`):**
-- JSON files: `cache/messages/<id>.json` (raw API payloads)
-- SQLite: `gmail.db` (indexed metadata, generated columns)
-- Labels: `labels.json` (id → name mapping)
+### Bootstrap
 
-**Python only for:**
-- `scripts/build_db.py` — schema creation, generated columns, indexing
+Fetches all messages, labels, and builds the SQLite DB.  
+This is a one-time operation per account.  
 
-## Sync Scripts
+```bash
+./scripts/bootstrap
+```
 
-- `scripts/bootstrap` → Initial fetch: all messages, labels, SQLite index
-- `scripts/sync` → Incremental: history changes, parallel fetch/delete, reindex
+### Incremental sync
 
-## Querying
+Syncs changes: fetches new/modified, deletes removed, refetch labels, rebuilds the SQLite DB.  
+Note: the label and message tables are dropped and rebuilt each time, disk based cache is preserved.
 
-Ad-hoc queries using SQLite + jq:
+```bash
+./scripts/sync
+```
+
+### Notes
+
+- Data is stored under `data/$PROFILE/` 
+- In case of any issues, should be fairly easy to drop the whole `data/$PROFILE/` folder and re-run `./scripts/bootstrap` to start fresh - unless you have been keeping other data in the SQLite DB or cache folder.
+
+## Multi-account support
+
+This project supports multiple Gmail accounts. To set up another account:
+
+- Log in GCP from the other account and download the new OAuth client keys
+- Edit the template at  ~/.config/restish/restish.json
+  
+  - Duplicate the profile block for each account you want to manage
+  - Rename the profile key to an alias (e.g. "work")
+  - Update the `client_id` and `client_secret` for each profile
+
+Test it working:
+
+```bash
+RSH_PROFILE=work restish gmail gmail-users-labels-list me
+RSH_PROFILE=work ./scripts/bootstrap
+RSH_PROFILE=work ./scripts/sync
+
+# Or set once per terminal session
+export RSH_PROFILE=work
+restish gmail gmail-users-labels-list me
+./scripts/bootstrap 
+./scripts/sync
+
+# Or pass per-command 
+restish -p work gmail gmail-users-labels-list me
+./scripts/bootstrap work
+./scripts/sync work
+```
+
+_Note: omitting `RSH_PROFILE` will use the `default` profile._
+
+## Examples
+
+### Ad-hoc queries using SQLite + jq:
 
 ```bash
 sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id, json_extract(raw, '$.from') FROM messages WHERE..." | jq -r ...
 ```
 
-SQLite extracts from cache, `jq` handles further JSON parsing.
-
-### E.g. mark all messages as read
+### E.g. mark all messages as read using sqlite + parallel + restish:
 
 ```bash
 sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id FROM messages WHERE labelIds LIKE '%\"UNREAD\"%'" | \
@@ -162,3 +166,80 @@ WHERE m.labelIds LIKE '%\"Label_15\"%'
 "
 ```
 
+### Trash Operations
+
+```bash
+# Trash a message
+restish gmail gmail-users-messages-trash me MSG_ID
+
+# Bulk trash from query
+sqlite3 "data/${RSH_PROFILE:-default}/gmail.db" "SELECT id FROM messages WHERE sender='spam'" | \
+  parallel --progress -j 5 'restish gmail gmail-users-messages-trash me {}'
+```
+
+### Label Operations
+
+```bash
+# Add labels to message
+echo '{"addLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify me MSG_ID
+
+# Remove labels from message
+echo '{"removeLabelIds": ["LABEL_ID"]}' | restish gmail gmail-users-messages-modify me MSG_ID
+```
+
+## LLMs
+
+### Interfacing with GMail
+I had a great time asking LLM to support me, either with Claude Code or Opencode + local LLMs (qwen3.6-35b-a3b-ud-mlx 17GB).  
+Just point them at this README and they should have enough context to offer a useful interfacing layer between you and the Gmail data and operations.  
+As usual, be careful cause the agents might delete first and ask questions later...
+
+A useful prompt to start with is added in [AGENTS.md](AGENTS.md) / [CLAUDE.md](CLAUDE.md)
+
+### Categorising at scale
+
+I've also used models like DeepSeek or Qwen to help me categorising emails.  
+For this use case, sending them through a harness overhead might be mostly wasting tokens, so I just hooked them up with these alias I have in my shell:
+
+```bash
+locallm() {
+    local p="$2"
+    [ -f "$p" ] && p=$(cat "$p")
+    
+    curl -s http://127.0.0.1:1234/v1/chat/completions \
+        -H "Content-Type: application/json" \
+        -d "{\"model\":\"local\",\"temperature\":0.2,\"messages\":[
+            {\"role\":\"system\",\"content\":$(echo "${p:-You are a helpful assistant.}" | jq -R -s .)},
+            {\"role\":\"user\",\"content\":$(jq -R -s .)}
+        ]}" | jq -r '.choices[0].message.content'
+}
+
+openllm() {
+    local p="$1" m="${OPENROUTER_MODEL:-deepseek/deepseek-v4-flash}"
+    [ -f "$p" ] && p=$(cat "$p")
+
+    curl -s https://openrouter.ai/api/v1/chat/completions \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Bearer $OPENROUTER_KEY" \
+        -d "{\"model\":\"$m\",\"reasoning\":{\"enabled\":true},\"messages\":[
+            {\"role\":\"system\",\"content\":$(echo "${p:-You are a helpful assistant.}" | jq -R -s .)},
+            {\"role\":\"user\",\"content\":$(jq -R -s .)}
+        ]}" | jq -r '.choices[0].message.content'
+}
+```
+
+So that something like this would work:
+
+```bash
+parallel /
+  --resume-failed /
+  -j 20 /
+  --delay 3 /
+  --retries 3 /
+  --progress /
+  --joblog data/a_job/parallel.log/
+  'openllm "data/a_job/prompt.txt" < {} > "data/a_job/processed/{/}"'  /
+  ::: data/a_job/batch/*.csv
+```
+
+One of these jobs was in the order of the several thousands and costed way less than 1 USD to run.
