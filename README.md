@@ -1,14 +1,15 @@
-# Gmail local sync
+# Gmail Poweruser
 
-Manages a local sync of multiple Gmail accounts
+⚡ Gmail with superpowers 📬
 
 ## Why
 
-I had two overwhelming email inboxes that needed some love.  
-I couldn't find solutions to manage them at scale:
+Thousands of emails piling up across two Gmail inboxes, buried in noise — I couldn't tell what mattered anymore.  
+I couldn't find a tool to manage them at scale.  
+So I decided to build this to:
 
-- Using complex queries e.g. group count messages by sender that are sitting in my inbox without any custom label
-- Bulk operations e.g. label "Thing" all the emails from a specific sender, then mark them as read and archive them
+- Use complex queries e.g. group count messages by sender that are sitting in my inbox without any custom label
+- Run bulk operations e.g. label "Thing" all the emails from a specific sender, then mark them as read and archive them
 - Attach an LLM in the process (including frontier, open or local models) to help me in the process (triage, query, summarization, bulk operations, answering, etc)
 
 ## How
