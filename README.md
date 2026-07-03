@@ -22,6 +22,8 @@ So I decided to build this to:
 
 Start Claude Code or another harness from this project and they should be able to guide you, or follow this README.
 
+Takes 2 mins to set it up, plus 5 mins to bootstrap it first time.
+
 ## Other solution considered
 
 - Claude integrations — not enough control, no complex queries, no local LLM suppoort
